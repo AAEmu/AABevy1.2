@@ -242,14 +242,24 @@ impl UiRuntime {
         lua::ui(&self.lua).keyboard.modifiers()
     }
 
-    /// A held pointer slot of the requested type, still under the pointer and not being dragged.
-    pub fn held_slot(&self, slot_type: i64) -> Option<usize> {
-        if lua::drag::holding(&self.lua) {
+    /// A slot pressed on an earlier frame, still held and under the current pointer.
+    pub fn held_slot(
+        &self,
+        slot_type: i64,
+        buttons: &ButtonInput<MouseButton>,
+        physical_position: Option<Vec2>,
+    ) -> Option<usize> {
+        if !buttons.pressed(MouseButton::Left)
+            || buttons.just_pressed(MouseButton::Left)
+            || buttons.just_released(MouseButton::Left)
+            || lua::drag::holding(&self.lua)
+        {
             return None;
         }
-        let u = lua::ui(&self.lua);
         let pressed = self.mouse.pressed?;
-        let hover = u.hover?;
+        let point = physical_position? / self.ui_scale();
+        let hover = input::pick(&self.lua, point.x, point.y)?;
+        let u = lua::ui(&self.lua);
         if !u.tree.is_descendant(hover, pressed) && hover != pressed {
             return None;
         }
@@ -948,5 +958,38 @@ fn ui_paint(
             };
             o.scale = 1.0;
         }
+    }
+}
+
+#[cfg(test)]
+mod held_slot_tests {
+    use super::*;
+
+    #[test]
+    fn held_slot_checks_current_release_and_cursor_before_ui_callbacks() {
+        let pak = std::env::var_os("AA_PAK").unwrap_or_else(|| aa_pak::DEFAULT_PAK.into());
+        if !std::path::Path::new(&pak).is_file() {
+            return;
+        }
+        let mut rt = UiRuntime::new("en_us", 1280., 720.).unwrap();
+        rt.exec("held slot", r#"
+            AAUI.SlotContent=function() return {type='skill', id=18132} end
+            local slot=UIParent:CreateWidget('slot','heldSkill','UIParent')
+            slot:AddAnchor('TOPLEFT',UIParent,0,0)
+            slot:SetExtent(42,42); slot:Show(true)
+            slot:EstablishSlot(ISLOT_ACTION,1)
+        "#).unwrap();
+        let scale = rt.ui_scale();
+        let inside = Some(Vec2::splat(20. * scale));
+        input::update_buttons(&rt.lua, &mut rt.mouse, Some((20., 20.)), input::MouseButtons {
+            press: true, ..Default::default()
+        }, 0.);
+        let mut buttons = ButtonInput::default();
+        buttons.press(MouseButton::Left);
+        buttons.clear_just_pressed(MouseButton::Left);
+        assert_eq!(rt.held_slot(254, &buttons, inside), Some(1));
+        assert_eq!(rt.held_slot(254, &buttons, Some(Vec2::splat(100. * scale))), None);
+        buttons.release(MouseButton::Left);
+        assert_eq!(rt.held_slot(254, &buttons, inside), None);
     }
 }

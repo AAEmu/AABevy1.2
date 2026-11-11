@@ -859,6 +859,9 @@ pub fn action_keys(
         Option<Res<Time>>,
         Option<Res<crate::ingame::ground_target::GroundSkills>>,
         Local<Option<(usize, u32, bool, f32)>>,
+        Option<Res<ButtonInput<MouseButton>>>,
+        Query<&Window, With<bevy::window::PrimaryWindow>>,
+        Option<Res<aa_ui::UiVirtualPointer>>,
     ),
     mut net: MessageWriter<SkillPressed>,
     mut cast: MessageWriter<aa_net::NetCommand>,
@@ -874,13 +877,21 @@ pub fn action_keys(
             use_slot(slot, &env, &flight, &bar, &inventory, &target, &mut net, &mut failed);
         }
     }
-    let (time, ground, mut held) = repeat;
+    let (time, ground, mut held, buttons, windows, virtual_pointer) = repeat;
     if focus.0 || rt.as_ref().is_some_and(|rt| rt.keyboard_captured()) {
         *held = None;
         return;
     }
     if let Some(time) = time {
-        let mouse = rt.as_ref().and_then(|rt| rt.held_slot(254));
+        let mouse = rt.as_ref().and_then(|rt| {
+            let buttons = buttons.as_ref()?;
+            let window = windows.single().ok()?;
+            if !window.focused || virtual_pointer.as_ref().is_some_and(|p| p.press || p.release) {
+                return None;
+            }
+            let point = virtual_pointer.as_ref().and_then(|p| p.pos).or_else(|| window.physical_cursor_position());
+            rt.held_slot(254, buttons, point)
+        });
         let page = bridge.0.borrow().action_page;
         let key = (1..=58).find(|slot| actions.pressed("action_bar_button", *slot))
             .and_then(|slot| ActionBar::display_slot_on(page, slot as usize - 1));
