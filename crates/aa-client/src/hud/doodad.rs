@@ -4241,7 +4241,7 @@ mod tests {
     /// One F press with a climbable doodad in reach: the ladder grabs it and the dynamic action
     /// bar does not also use it (F3; the CSHang half is the ladder tests' grab test).
     #[test]
-    fn a_ladder_claims_f_from_the_doodad_bar() {
+    fn a_ladder_claims_f_and_the_displayed_toggle_releases_it() {
         if !aa_cry::pak_available() {
             eprintln!("no pak: skipped");
             return;
@@ -4380,6 +4380,32 @@ mod tests {
             requested.is_empty(),
             "F did not request the bar: {requested:?}"
         );
+
+        app.world_mut()
+            .resource_mut::<crate::settings::Actions>()
+            .script_clear_taps();
+        let rt = app.world().non_send::<UiRuntime>();
+        rt.exec("quick-action API", "X2=X2 or {}; X2Interaction=X2Interaction or {}; HUD=HUD or {}; X2Bag=X2Bag or {}; X2Coffer=X2Coffer or {}").unwrap();
+        install(&rt.lua, &shared).unwrap();
+        rt.exec("attached climb toggle", r#"
+            assert(X2:IsDynamicActionSkillToggled(1))
+            climbToggle=UIParent:CreateWidget("button","climbToggle","UIParent")
+            climbToggle:AddAnchor("TOPLEFT",UIParent,20,20)
+            climbToggle:SetExtent(40,40); climbToggle:Show(true)
+            climbToggle:SetHandler("OnClick", function() X2:ExecuteDynamicAction(1) end)
+        "#).unwrap();
+        crate::hud::expansion::fixture::click(rt, "climbToggle").unwrap();
+
+        app.update();
+        assert_eq!(app.world().resource::<LadderGrab>().0, Some(77));
+        app.update();
+        let commands: Vec<_> = app.world_mut().resource_mut::<Messages<NetCommand>>()
+            .drain().map(|message| message.0).collect();
+        assert!(commands.iter().any(|command| matches!(command,
+            Command::Unhang { reason: crate::ingame::ladder::reason::RELEASE }
+        )), "the attached player should release: {commands:?}");
+        let world = app.world_mut();
+        assert_eq!(world.query::<&crate::ingame::ladder::Ladder>().iter(world).count(), 0);
     }
 
     /// A climb doodad has no use skills, but its template sets `use_target_highlight`; the pick

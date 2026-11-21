@@ -3749,3 +3749,7 @@ Holding a bound action-bar key or its mouse slot repeats spells through the
 normal cast and cooldown checks. Ground-placement skills still use explicit
 aim and confirm input. Friendly non-player nameplates use the neutral palette,
 and hostile units keep their hostile color.
+
+Climb-toggle clicks retain their target until the attached controller consumes the
+release request. Held mouse spells check the current button edges and pointer hit
+before the UI callbacks run, preventing a repeat on release or after leaving a slot.
